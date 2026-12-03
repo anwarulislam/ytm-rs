@@ -63,6 +63,7 @@
     <p class="jam__eyebrow">Listen together</p>
     <h1>Join the jam</h1>
     <ol class="jam__code" id="code" aria-label="Room code"></ol>
+    <p>Eight-character code: <strong id="long-code"></strong></p>
     <div class="jam__actions">
       <a class="btn btn--primary btn--lg" id="open" href="#">Open in ytm-rs</a>
     </div>
@@ -84,6 +85,8 @@
 (function () {
   var ALPHABET = /^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$/;
   var code = (new URLSearchParams(location.search).get('c') || '').trim().toUpperCase();
+  code = code.replace(/[\s-]/g, '');
+  if (code.length === 8 && code.startsWith('JM')) code = code.slice(2);
   if (!ALPHABET.test(code)) {
     document.getElementById('bad').hidden = false;
     return;
@@ -97,6 +100,7 @@
     li.textContent = ch;
     list.appendChild(li);
   });
+  document.getElementById('long-code').textContent = 'JM' + code.slice(0, 2) + '-' + code.slice(2);
   var app = 'ytm-rs://jam/' + code;
   var open = document.getElementById('open');
   open.href = app;

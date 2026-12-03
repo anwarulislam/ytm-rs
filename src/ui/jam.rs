@@ -151,7 +151,7 @@ fn start_with(app: &mut App, code: String) {
 
 pub fn join(app: &mut App, code: &str) {
     let Some(code) = crate::jam::normalize_code(code) else {
-        app.jam.error = Some(crate::tr!("jam-code-length").into());
+        app.jam.error = Some(crate::tr!("jam-code-format").into());
         return;
     };
     if app.jam.conn.as_ref().is_some_and(|c| c.code == code) {
@@ -878,9 +878,8 @@ fn lobby(app: &mut App, ui: &mut Ui) {
             let edit = ui.put(
                 inner,
                 egui::TextEdit::singleline(&mut app.jam.code_input)
-                    .hint_text(RichText::new("ABC234").color(theme::text_faint()))
+                    .hint_text(RichText::new("JMAB-C234").color(theme::text_faint()))
                     .font(theme::semibold(16.0))
-                    .char_limit(8)
                     .frame(egui::Frame::NONE)
                     .align(egui::Align2::LEFT_CENTER)
                     .desired_width(inner.width()),
@@ -903,7 +902,8 @@ fn lobby(app: &mut App, ui: &mut Ui) {
 }
 
 fn room(app: &mut App, ui: &mut Ui) {
-    let code = app.jam.conn.as_ref().map(|c| c.code.clone()).unwrap_or_default();
+    let Some(code) = app.jam.conn.as_ref().map(|conn| conn.code.clone()) else { return };
+    let display_code = crate::jam::display_code(&code);
     let host = app.jam.is_host();
     let status = if !app.jam.welcomed {
         Some(crate::tr!("jam-connecting"))
@@ -916,8 +916,8 @@ fn room(app: &mut App, ui: &mut Ui) {
         ui.add_space(16.0);
         dim(ui, if host { crate::tr!("jam-share-code") } else { crate::tr!("jam-you-joined") });
         ui.add_space(6.0);
-        let spaced: String = code.chars().map(|c| c.to_string()).collect::<Vec<_>>().join(" ");
-        ui.label(RichText::new(spaced).font(theme::bold(40.0)).color(theme::text()));
+        ui.label(RichText::new(&display_code).font(theme::bold(40.0)).color(theme::text()));
+        dim(ui, &crate::tr!("jam-short-code", code = code.as_str()));
         if let Some(s) = status {
             ui.horizontal(|ui| {
                 super::widgets::loader(ui);
@@ -932,7 +932,7 @@ fn room(app: &mut App, ui: &mut Ui) {
             }
             ui.add_space(8.0);
             if pill(ui, crate::tr!("jam-copy-code"), Some(icon::COPY), false).clicked() {
-                app.share_pending = Some(code.clone());
+                app.share_pending = Some(display_code.clone());
                 app.toast(crate::tr!("jam-code-copied"));
             }
         });

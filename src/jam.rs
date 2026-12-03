@@ -51,10 +51,17 @@ pub fn new_code() -> String {
         .collect()
 }
 
-/// `code` cleaned up (case, spaces, dashes) if it's a valid room code.
+/// Format a canonical relay code for sharing in an eight-character entry field.
+pub fn display_code(code: &str) -> String {
+    let (first, rest) = code.split_at(2);
+    format!("JM{first}-{rest}")
+}
+
+/// Normalize either printed form to the six-character relay key.
 pub fn normalize_code(code: &str) -> Option<String> {
     let c: String = code.chars().filter(|c| !c.is_whitespace() && *c != '-').collect::<String>().to_ascii_uppercase();
-    (c.len() == CODE_LEN && c.chars().all(|ch| ALPHABET.contains(ch))).then_some(c)
+    let key = if c.len() == CODE_LEN + 2 { c.strip_prefix("JM")? } else { &c };
+    (key.len() == CODE_LEN && key.bytes().all(|ch| ALPHABET.as_bytes().contains(&ch))).then(|| key.to_owned())
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -551,6 +558,15 @@ mod tests {
             assert_eq!(normalize_code(&c).as_deref(), Some(c.as_str()));
         }
         assert_eq!(normalize_code(" abc-234 ").as_deref(), Some("ABC234"));
+        assert_eq!(display_code("ABC234"), "JMAB-C234");
+        for key in ["ABC234", "JMAB23"] {
+            assert_eq!(normalize_code(&display_code(key)).as_deref(), Some(key));
+            assert_eq!(normalize_code(key).as_deref(), Some(key));
+        }
+        assert_eq!(normalize_code(" jmab-c234 ").as_deref(), Some("ABC234"));
+        assert_eq!(normalize_code("JMABC234").as_deref(), Some("ABC234"));
+        assert_eq!(normalize_code("XXAB-C234"), None);
+        assert_eq!(normalize_code("JMAB-C23O"), None);
         assert_eq!(normalize_code("ABC23O"), None);
         assert_eq!(normalize_code("ABC2345"), None);
     }

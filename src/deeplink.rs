@@ -9,7 +9,7 @@
 
 use std::sync::Mutex;
 
-use crate::jam::normalize_code as normalize;
+use crate::jam::normalize_code;
 use crate::link::Link;
 
 static PENDING: Mutex<Vec<Link>> = Mutex::new(Vec::new());
@@ -28,6 +28,11 @@ const HERE_MSG: &str = "here";
 /// Older versions' updater relaunches with this: the old copy may still be exiting, so
 /// don't hand over to it. (Relaunches now wait for it to exit: see `update::wait_for_predecessor`.)
 const RELAUNCH_FLAG: &str = "--relaunch";
+
+// Older invite URLs and interprocess messages carry the raw relay key.
+fn normalize(value: &str) -> Option<String> {
+    normalize_code(value).or_else(|| normalize_code(&format!("JM{value}")))
+}
 
 /// The room code in a launch argument, if it is a jam link:
 /// `ytm-rs://jam/CODE[/]` (any case) or the https share link with `?c=CODE`.
@@ -52,6 +57,9 @@ pub fn parse(arg: &str) -> Option<String> {
         let (path, query) = rest.split_once('?')?;
         let lower = path.to_ascii_lowercase();
         let path = lower.trim_end_matches('/').trim_end_matches("/index.html");
+        if path == "ytm-rs-jam-invite.pages.dev/jam" {
+            return query_param(query, "c").and_then(normalize_code);
+        }
         if path != "grapedjuice.github.io/ytm-rs/jam" {
             return None;
         }
@@ -485,6 +493,11 @@ mod tests {
 
     #[test]
     fn share_link() {
+        let link = crate::jam::share_link("ABC234");
+        assert!(link.ends_with("?c=JMAB-C234"));
+        assert_eq!(parse(&link).as_deref(), Some("ABC234"));
+        assert_eq!(parse(&link.replace("JMAB-C234", "jmabc234")).as_deref(), Some("ABC234"));
+        assert_eq!(parse(&link.replace("JMAB-C234", "ABC234")), None);
         assert_eq!(parse("https://grapedjuice.github.io/ytm-rs/jam/?c=ABC234").as_deref(), Some("ABC234"));
         assert_eq!(parse("https://grapedjuice.github.io/ytm-rs/jam?c=abc234").as_deref(), Some("ABC234"));
         assert_eq!(parse("https://grapedjuice.github.io/ytm-rs/jam/index.html?x=1&c=abc234#top").as_deref(), Some("ABC234"));

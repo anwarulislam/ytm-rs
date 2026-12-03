@@ -31,7 +31,7 @@ pub const CODE_LEN: usize = 6;
 
 /// Link that opens the app (through the website) and joins the room.
 pub fn share_link(code: &str) -> String {
-    format!("https://grapedjuice.github.io/ytm-rs/jam/?c={code}")
+    format!("https://ytm-rs-jam-invite.pages.dev/jam/?c={}", display_code(code))
 }
 
 /// A fresh random room code.
@@ -57,10 +57,10 @@ pub fn display_code(code: &str) -> String {
     format!("JM{first}-{rest}")
 }
 
-/// Normalize either printed form to the six-character relay key.
+/// Decode the public JM code to the key used by the relay.
 pub fn normalize_code(code: &str) -> Option<String> {
     let c: String = code.chars().filter(|c| !c.is_whitespace() && *c != '-').collect::<String>().to_ascii_uppercase();
-    let key = if c.len() == CODE_LEN + 2 { c.strip_prefix("JM")? } else { &c };
+    let key = c.strip_prefix("JM")?;
     (key.len() == CODE_LEN && key.bytes().all(|ch| ALPHABET.as_bytes().contains(&ch))).then(|| key.to_owned())
 }
 
@@ -555,13 +555,13 @@ mod tests {
     fn codes() {
         for _ in 0..50 {
             let c = new_code();
-            assert_eq!(normalize_code(&c).as_deref(), Some(c.as_str()));
+            assert_eq!(normalize_code(&display_code(&c)).as_deref(), Some(c.as_str()));
         }
-        assert_eq!(normalize_code(" abc-234 ").as_deref(), Some("ABC234"));
+        assert_eq!(normalize_code(" abc-234 "), None);
         assert_eq!(display_code("ABC234"), "JMAB-C234");
         for key in ["ABC234", "JMAB23"] {
             assert_eq!(normalize_code(&display_code(key)).as_deref(), Some(key));
-            assert_eq!(normalize_code(key).as_deref(), Some(key));
+            assert_eq!(normalize_code(key), None);
         }
         assert_eq!(normalize_code(" jmab-c234 ").as_deref(), Some("ABC234"));
         assert_eq!(normalize_code("JMABC234").as_deref(), Some("ABC234"));

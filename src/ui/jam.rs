@@ -238,13 +238,12 @@ pub fn dev_script(app: &mut App, ctx: &egui::Context, now: f64) {
 
 /// A link (or a code from another launch) asked to join a room: its code is filled in on
 /// the page, and joining waits for Join, so a web page can't put anyone in a room.
-pub fn open_link(app: &mut App, code: String) {
+pub fn open_link(app: &mut App, code: &str) {
     app.go(Page::Jam);
-    let normalized = crate::jam::normalize_code(&code);
-    if normalized.is_some() && app.jam.conn.as_ref().map(|c| Some(&c.code)) == Some(normalized.as_ref()) {
+    if app.jam.conn.as_ref().is_some_and(|conn| conn.code == code) {
         return;
     }
-    app.jam.code_input = normalized.unwrap_or(code);
+    app.jam.code_input = crate::jam::display_code(code);
     app.jam.error = None;
     if app.jam.conn.is_some() {
         app.toast(crate::tr!("jam-leave-before-joining"));
@@ -917,7 +916,6 @@ fn room(app: &mut App, ui: &mut Ui) {
         dim(ui, if host { crate::tr!("jam-share-code") } else { crate::tr!("jam-you-joined") });
         ui.add_space(6.0);
         ui.label(RichText::new(&display_code).font(theme::bold(40.0)).color(theme::text()));
-        dim(ui, &crate::tr!("jam-short-code", code = code.as_str()));
         if let Some(s) = status {
             ui.horizontal(|ui| {
                 super::widgets::loader(ui);

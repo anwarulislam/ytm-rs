@@ -48,6 +48,8 @@ pub struct Session {
     control: bool,
     /// Guests may add songs.
     queue: bool,
+    session_playback: bool,
+    pending_album: Option<String>,
     members: Vec<Member>,
     /// Host: how the queue is kept in order.
     pub order: Order,
@@ -266,6 +268,19 @@ pub fn tick(app: &mut App) {
     if app.jam.is_host() {
         host_send(app);
     } else {
+        if let Some(id) = app.jam.pending_album.clone() {
+            if let Some(album) = app.opened(&id) {
+                let playlist = album.c.save_id.clone();
+                app.jam.pending_album = None;
+                if let Some(playlist) = playlist {
+                    request(app, Cmd::Collection { playlist });
+                } else {
+                    app.toast(crate::tr!("jam-add-one"));
+                }
+            } else if !app.lists.loading(&id) {
+                app.jam.pending_album = None;
+            }
+        }
         guest_follow(app);
     }
 }
@@ -276,6 +291,8 @@ fn on_event(app: &mut App, e: Event) {
         Event::Welcome { you, host, control, queue, members } => {
             let rejoin = s.welcomed;
             s.welcomed = true;
+            s.session_playback = false;
+            s.pending_album = None;
             s.reconnecting = false;
             s.error = None;
             s.you = you;
@@ -292,6 +309,10 @@ fn on_event(app: &mut App, e: Event) {
             }
         }
         Event::Members { host, members } => {
+            if s.host != host {
+                s.session_playback = false;
+                s.pending_album = None;
+            }
             let promoted = s.you != s.host && host == s.you;
             s.host = host;
             s.members = members;
@@ -375,7 +396,7 @@ fn host_state(rows: &[Entry], index: usize, tick: &Tick) -> RoomState {
     } else {
         Vec::new()
     };
-    RoomState { queue, index, by, owner, entries, vid: tick.vid.clone(), pos: tick.pos, playing: tick.playing }
+    RoomState { session_playback: true, queue, index, by, owner, entries, vid: tick.vid.clone(), pos: tick.pos, playing: tick.playing }
 }
 
 fn host_send(app: &mut App) {
@@ -446,7 +467,19 @@ fn host_request(app: &mut App, from: String, name: String, cmd: Cmd) {
             return;
         }
     }
+    if matches!(cmd, Cmd::Song { .. } | Cmd::Collection { .. }) && !(app.jam.control && app.jam.queue) {
+        return;
+    }
     match cmd {
+        Cmd::Song { track } => {
+            if app.explicit_hidden(&track) { return; }
+            app.drop_pending_play();
+            let index = app.queue.index.map_or(0, |i| i + 1);
+            app.queue.play_next(Entry::new(track, Some(QueueEntry::new(from, Some(name)))));
+            app.queue.index = Some(index);
+            app.play_current();
+        }
+        Cmd::Collection { playlist } => app.apply(Action::PlayCollection(Target::Playlist(playlist), false)),
         Cmd::Add { track } | Cmd::Next { track } if track.id.is_empty() => {}
         Cmd::Add { track } => {
             app.toast(crate::tr!("jam-guest-added", name = name.as_str(), title = track.title.as_str()));
@@ -648,6 +681,7 @@ fn set_control(app: &mut App, on: bool, queue: bool) {
 // ----------------------------------------------------------------------- guest
 
 fn apply_state(app: &mut App, state: RoomState, at: Instant) {
+    app.jam.session_playback = state.session_playback;
     let tick = Tick { vid: state.vid.clone(), pos: state.pos, playing: state.playing };
     app.queue_source = None;
     app.queue.fill = None;
@@ -760,11 +794,11 @@ pub fn request(app: &mut App, cmd: Cmd) {
         app.toast(crate::tr!("jam-host-only-playback"));
         return;
     }
-    if !cmd.is_control() && !app.jam.queue {
+    if (!cmd.is_control() || matches!(cmd, Cmd::Song { .. } | Cmd::Collection { .. })) && !app.jam.queue {
         app.toast(crate::tr!("jam-adding-off"));
         return;
     }
-    if let Cmd::Add { track } | Cmd::Next { track } = &cmd
+    if let Cmd::Song { track } | Cmd::Add { track } | Cmd::Next { track } = &cmd
         && app.explicit_hidden(track)
     {
         return;
@@ -787,14 +821,29 @@ pub fn request(app: &mut App, cmd: Cmd) {
 /// A guest's action: things that would change the room's playback go to the host
 /// instead. Returns the action if it should run locally.
 pub fn guest_action(app: &mut App, a: Action) -> Option<Action> {
+    if matches!(a, Action::Play(..) | Action::PlayFound(..) | Action::PlayOffline(..) | Action::PlayCollection(..) | Action::Open(Target::Song(_)) | Action::QueueJump(_)) {
+        app.jam.pending_album = None;
+    }
     match a {
         Action::Play(tracks, i) | Action::PlayFound(tracks, i) | Action::PlayOffline(tracks, i) => {
             if let Some(t) = tracks.into_iter().nth(i) {
-                if app.current_id() == Some(t.id.as_str()) {
+                if app.jam.session_playback && app.jam.control && app.jam.queue {
+                    request(app, Cmd::Song { track: t });
+                } else if app.current_id() == Some(t.id.as_str()) {
                     request(app, Cmd::Toggle);
                 } else {
                     request(app, Cmd::Add { track: t });
                 }
+            }
+        }
+        Action::Open(Target::Song(t)) if app.jam.session_playback && app.jam.control && app.jam.queue => request(app, Cmd::Song { track: t }),
+        Action::PlayCollection(Target::Playlist(playlist), false) if app.jam.session_playback => request(app, Cmd::Collection { playlist }),
+        Action::PlayCollection(Target::Album(id), false) if app.jam.session_playback => {
+            if let Some(playlist) = app.opened(&id).and_then(|o| o.c.save_id.clone()) {
+                request(app, Cmd::Collection { playlist });
+            } else {
+                app.load_list(&id, true, false);
+                app.jam.pending_album = Some(id);
             }
         }
         Action::Open(Target::Song(t)) | Action::Radio(t) | Action::Mix(t, _) | Action::Enqueue(t) => request(app, Cmd::Add { track: t }),

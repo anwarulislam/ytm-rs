@@ -200,6 +200,10 @@ impl DurableObject for Room {
                     return error(&ws, "bad", "malformed state");
                 }
                 m.insert("ts".into(), (now as u64).into());
+                // Only an upgraded relay stamps this field. Guests can use the same clients
+                // with a legacy relay, which forwards the host's source flag unchanged.
+                let supported = m.remove("sessionSource").and_then(|v| v.as_bool()).unwrap_or(false);
+                m.insert("sessionPlayback".into(), supported.into());
                 // A full state also resets the playhead late joiners see.
                 let tick = json!({ "vid": m["vid"], "pos": m["pos"], "playing": m["playing"], "ts": now as u64 });
                 storage.put("state", serde_json::to_string(&m)?).await?;
@@ -245,6 +249,9 @@ impl DurableObject for Room {
                     return error(&ws, "bad", "malformed req");
                 };
                 let gated = matches!(kind, "toggle" | "skip" | "prev" | "seek" | "jump");
+                if matches!(kind, "song" | "collection") && (!meta.control || meta.no_queue) && !is_host {
+                    return error(&ws, "denied", "The host must allow playback and queue edits");
+                }
                 if gated && !meta.control && !is_host {
                     return error(&ws, "denied", "Only the host can control playback");
                 }
@@ -432,7 +439,8 @@ fn valid_state(m: &mut Map<String, Value>) -> bool {
 /// Returns the command kind if the command is well formed.
 fn valid_cmd(cmd: &mut Value) -> Option<&str> {
     let ok = match cmd.get("k")?.as_str()? {
-        "add" | "next" => cmd.get_mut("track").is_some_and(clean_track),
+        "collection" => cmd.get("playlist").and_then(Value::as_str).is_some_and(|id| !id.is_empty() && id.len() <= 128 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))),
+        "add" | "next" | "song" => cmd.get_mut("track").is_some_and(clean_track),
         "seek" => is_num(cmd.get("pos")),
         "jump" => is_num(cmd.get("index")),
         "toggle" | "skip" | "prev" => true,

@@ -23,7 +23,7 @@ use tokio_tungstenite::tungstenite::Message;
 use crate::model::Track;
 
 /// The relay. `YTM_JAM_SERVER` overrides it (e.g. `ws://127.0.0.1:8787` for `wrangler dev`).
-const SERVER: &str = "wss://ytm-rs-jam.grapedjuice.workers.dev";
+const SERVER: &str = "wss://ytm-rs-session-playback.anwaarulislaam.workers.dev";
 
 /// Room codes: no 0/O, 1/I/L, so they survive being read out loud.
 pub const ALPHABET: &str = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
@@ -87,6 +87,8 @@ impl QueueEntry {
 /// The host's queue and playback, as sent to guests.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct RoomState {
+    #[serde(default, rename(serialize = "sessionSource", deserialize = "sessionPlayback"))]
+    pub session_playback: bool,
     pub queue: Vec<Track>,
     pub index: usize,
     /// Who added which song (by video ID), for songs guests added.
@@ -124,6 +126,8 @@ impl Tick {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "k", rename_all = "lowercase")]
 pub enum Cmd {
+    Song { track: Track },
+    Collection { playlist: String },
     Add { track: Track },
     /// Play next.
     Next { track: Track },
@@ -282,6 +286,11 @@ impl In {
                 In::Welcome { you, host, control, queue, members, state, tick, now }
             }
             In::State(s) => In::State(Stamped { v: s.v.checked()?, ts: s.ts }),
+            In::Req { from, name, cmd: Cmd::Collection { playlist } } => {
+                if playlist.is_empty() || playlist.len() > 128 || !playlist.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b)) { return None; }
+                In::Req { from, name, cmd: Cmd::Collection { playlist } }
+            }
+            In::Req { from, name, cmd: Cmd::Song { track } } => In::Req { from, name, cmd: Cmd::Song { track: peer_track(track)? } },
             In::Req { from, name, cmd: Cmd::Add { track } } => In::Req { from, name, cmd: Cmd::Add { track: peer_track(track)? } },
             In::Req { from, name, cmd: Cmd::Next { track } } => In::Req { from, name, cmd: Cmd::Next { track: peer_track(track)? } },
             m => m,

@@ -1,0 +1,68 @@
+name: Jam for Apple silicon
+
+on:
+  push:
+    branches: [jam-room-codes-macos]
+
+permissions:
+  contents: write
+
+jobs:
+  dmg:
+    runs-on: macos-latest
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Set build version
+        run: |
+          version=$(cargo metadata --locked --no-deps --format-version 1 | jq -er '.packages[] | select(.name == "ytm-rs") | .version')
+          echo "YTM_VERSION=$version-jam.macos.$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
+
+      - name: Test and build
+        env:
+          YTM_LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+          YTM_LASTFM_API_SECRET: ${{ secrets.LASTFM_API_SECRET }}
+        run: |
+          cargo test --locked --target aarch64-apple-darwin
+          cargo build --release --locked --target aarch64-apple-darwin
+
+      - name: Package and verify DMG
+        run: |
+          stage="$RUNNER_TEMP/dmg"
+          mkdir -p "$stage"
+          sh macos/bundle.sh target/aarch64-apple-darwin/release/ytm-rs "$YTM_VERSION" "$stage"
+          lipo -verify_arch arm64 "$stage/ytm-rs.app/Contents/MacOS/ytm-rs"
+          codesign --verify --strict "$stage/ytm-rs.app"
+          ln -s /Applications "$stage/Applications"
+          dmg="ytm-rs-$YTM_VERSION-aarch64.dmg"
+          for attempt in 1 2 3; do
+            hdiutil create -volname "YT Music" -srcfolder "$stage" -ov -format UDZO "$dmg" && break
+            sleep 10
+          done
+          hdiutil verify "$dmg"
+
+      - name: Publish to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="jam-macos-$GITHUB_RUN_NUMBER"
+          dmg="ytm-rs-$YTM_VERSION-aarch64.dmg"
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" --target "$GITHUB_SHA" --draft --prerelease \
+              --title "ytm-rs $YTM_VERSION for Apple silicon" \
+              --notes "Open the DMG and drag ytm-rs into Applications. This build supports eight-character Jam codes, with or without the hyphen."
+          fi
+          if [[ "$(gh release view "$tag" --json isDraft --jq .isDraft)" == true ]]; then
+            gh release upload "$tag" "$dmg" --clobber
+            gh release edit "$tag" --draft=false --prerelease --latest=false
+          fi

@@ -42,7 +42,7 @@ jobs:
           stage="$RUNNER_TEMP/dmg"
           mkdir -p "$stage"
           sh macos/bundle.sh target/aarch64-apple-darwin/release/ytm-rs "$YTM_VERSION" "$stage"
-          lipo -verify_arch arm64 "$stage/ytm-rs.app/Contents/MacOS/ytm-rs"
+          lipo "$stage/ytm-rs.app/Contents/MacOS/ytm-rs" -verify_arch arm64
           codesign --verify --strict "$stage/ytm-rs.app"
           ln -s /Applications "$stage/Applications"
           dmg="ytm-rs-$YTM_VERSION-aarch64.dmg"

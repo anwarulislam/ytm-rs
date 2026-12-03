@@ -85,6 +85,11 @@ impl App {
             Action::Play(tracks, i) | Action::PlayFound(tracks, i) if tracks.get(i).is_some_and(|t| self.playing_song().is(&t.id)) && self.resume_at.is_none() => {
                 self.toggle()
             }
+            Action::Play(tracks, i) | Action::PlayFound(tracks, i) | Action::PlayOffline(tracks, i) if self.jam.is_host() => {
+                if let Some(track) = tracks.into_iter().nth(i) {
+                    self.apply(Action::Open(Target::Song(track)));
+                }
+            }
             Action::PlayFound(tracks, i) => {
                 self.queue_source = self.page_source();
                 self.play_list(tracks, i);

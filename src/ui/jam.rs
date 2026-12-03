@@ -474,9 +474,7 @@ fn host_request(app: &mut App, from: String, name: String, cmd: Cmd) {
         Cmd::Song { track } => {
             if app.explicit_hidden(&track) { return; }
             app.drop_pending_play();
-            let index = app.queue.index.map_or(0, |i| i + 1);
-            app.queue.play_next(Entry::new(track, Some(QueueEntry::new(from, Some(name)))));
-            app.queue.index = Some(index);
+            app.queue.play_now(Entry::new(track, Some(QueueEntry::new(from, Some(name)))));
             app.play_current();
         }
         Cmd::Collection { playlist } => app.apply(Action::PlayCollection(Target::Playlist(playlist), false)),

@@ -9,7 +9,8 @@ permissions:
 
 jobs:
   dmg:
-    runs-on: macos-latest
+    # Cross-compile on Intel so Apple silicon runner shortages don't block publishing.
+    runs-on: macos-26-intel
     env:
       MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
@@ -33,7 +34,7 @@ jobs:
           YTM_LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
           YTM_LASTFM_API_SECRET: ${{ secrets.LASTFM_API_SECRET }}
         run: |
-          cargo test --locked --target aarch64-apple-darwin
+          cargo test --locked
           cargo build --release --locked --target aarch64-apple-darwin
 
       - name: Package and verify DMG

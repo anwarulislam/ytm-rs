@@ -935,10 +935,16 @@ pub async fn playlist_more(api: &Api, token: &str, auth: bool) -> anyhow::Result
 /// The page, the next page's token, and the song count from the header.
 fn parse_playlist(v: &Value, id: &str) -> Option<(Collection, Option<String>, Option<u64>)> {
     let two = &v["contents"]["twoColumnBrowseResultsRenderer"];
-    let h = header(two)?;
+    let h = header(two).unwrap_or(&Value::Null);
     let shelf = &two["secondaryContents"]["sectionListRenderer"]["contents"][0];
     let shelf = if shelf["musicPlaylistShelfRenderer"].is_null() { &shelf["musicShelfRenderer"] } else { &shelf["musicPlaylistShelfRenderer"] };
     let (tracks, set_ids, token) = list_page(arr(&shelf["contents"]));
+    // Browsing an album by its playback playlist ID can return just the song shelf.
+    let title = text(&h["title"]).or_else(|| {
+        if !id.starts_with("OLAK5uy_") { return None; }
+        let first = tracks.first()?;
+        Some(first.album.as_ref().map_or_else(|| id.to_owned(), |album| album.name.clone()))
+    })?;
     let token = token.or_else(|| continuation(shelf));
     // The owner: a channel avatar row on newer pages, a strapline on older ones.
     let face = &h["facepile"]["avatarStackViewModel"];
@@ -958,7 +964,7 @@ fn parse_playlist(v: &Value, id: &str) -> Option<(Collection, Option<String>, Op
             is_album: false,
             save_id: None,
             mix: mix(h),
-            title: text(&h["title"])?,
+            title,
             subtitle: sub.join(" • "),
             count,
             artists: owners.into_iter().filter(|o| o.id.is_some()).collect(),
@@ -3635,6 +3641,19 @@ mod tests {
         let a = album(&api, "MPREb_dcYZhAh5urI").await.unwrap();
         println!("{:?}", a.tracks.iter().map(|t| (&t.id, &t.title, t.duration)).collect::<Vec<_>>());
         assert_eq!(a.tracks[0].id, "lYBUbBu4W08", "Never Gonna Give You Up should be the song, not the music video");
+    }
+
+    #[test]
+    fn album_playback_playlist_without_a_header_keeps_its_songs() {
+        let row: Value = serde_json::from_str(PLAYLIST_ROW).unwrap();
+        let response = json!({"contents":{"twoColumnBrowseResultsRenderer":{"secondaryContents":{
+            "sectionListRenderer":{"contents":[{"musicPlaylistShelfRenderer":{"contents":[row]}}]}
+        }}}});
+        let (album, _, _) = parse_playlist(&response, "OLAK5uy_example").unwrap();
+        assert_eq!(album.tracks[0].id, "F9apex1lPEw");
+        assert_eq!(album.title, "Dream inside a dream…");
+        assert!(parse_playlist(&response, "PL_missing_header").is_none());
+        assert!(parse_playlist(&Value::Null, "OLAK5uy_empty").is_none());
     }
 
     #[test]

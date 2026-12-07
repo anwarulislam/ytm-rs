@@ -338,6 +338,9 @@ settings-mini-cover-blur = Cover blur index
 settings-mini-cover-opacity = Cover opacity
 settings-mini-pill-opacity = Pill opacity
 settings-mini-pill-opacity-desc = How solid the pill's background is, and the card's without cover art. The text, cover and buttons stay solid.
+settings-mini-all-spaces = Show on all Spaces
+settings-mini-all-spaces-desc = Turn this off to keep the mini player on the desktop where you opened it.
+
 settings-keep-on-top = Keep on top
 settings-keep-on-top-desc = The mini player stays above other windows.
 settings-pill-mini-player-restart-desc = The mini player changes style from the next start.

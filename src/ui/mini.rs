@@ -487,13 +487,20 @@ pub enum Layout {
     Blank,
 }
 
+#[cfg(target_os = "macos")]
+struct MacMiniWindow {
+    full_spaces: objc2_app_kit::NSWindowCollectionBehavior,
+    all_spaces: bool,
+}
+
 pub struct Mini {
     /// The strip is showing.
     on: bool,
     pub pinned: bool,
-    /// The full window's desktop assignment, saved while the mini player is on every Space.
     #[cfg(target_os = "macos")]
-    full_spaces: Option<objc2_app_kit::NSWindowCollectionBehavior>,
+    pub all_spaces: bool,
+    #[cfg(target_os = "macos")]
+    mac_window: Option<MacMiniWindow>,
     /// The card's lyrics button is on: its body is the lyrics.
     lyrics: bool,
     /// In lyrics mode, the card's top bar and player controls hide until it's pointed at.
@@ -596,7 +603,9 @@ impl Mini {
         Mini {
             on: false,
             #[cfg(target_os = "macos")]
-            full_spaces: None,
+            all_spaces: get("mini_all_spaces").is_none_or(|v| v != "0"),
+            #[cfg(target_os = "macos")]
+            mac_window: None,
             pinned: get("mini_pinned").map_or(PINNED_BY_DEFAULT, |v| v == "1"),
             lyrics: get("mini_lyrics").is_some_and(|v| v == "1"),
             lyrics_autohide: get("mini_lyrics_autohide").is_none_or(|v| v == "1"),
@@ -779,6 +788,8 @@ impl Mini {
     }
 
     pub fn save(&self, storage: &mut dyn eframe::Storage) {
+        #[cfg(target_os = "macos")]
+        storage.set_string("mini_all_spaces", if self.all_spaces { "1" } else { "0" }.into());
         storage.set_string("mini_pinned", if self.pinned { "1" } else { "0" }.into());
         storage.set_string("mini_lyrics", if self.lyrics { "1" } else { "0" }.into());
         storage.set_string("mini_lyrics_autohide", if self.lyrics_autohide { "1" } else { "0" }.into());
@@ -920,7 +931,8 @@ impl Mini {
         use objc2_app_kit::{NSView, NSWindowCollectionBehavior as Behavior};
         use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-        if self.showing() == self.full_spaces.is_some() {
+        let mini = self.showing();
+        if self.mac_window.as_ref().map(|w| w.all_spaces) == mini.then_some(self.all_spaces) {
             return;
         }
         let Ok(handle) = frame.window_handle() else { return };
@@ -931,11 +943,16 @@ impl Mini {
 
         let current = window.collectionBehavior();
         let assignment = Behavior::CanJoinAllSpaces | Behavior::MoveToActiveSpace;
-        let spaces = if let Some(saved) = self.full_spaces.take() {
-            saved
+        let spaces = if mini {
+            let state = self.mac_window.get_or_insert(MacMiniWindow {
+                full_spaces: current & assignment,
+                all_spaces: self.all_spaces,
+            });
+            state.all_spaces = self.all_spaces;
+            if self.all_spaces { Behavior::CanJoinAllSpaces } else { Behavior::empty() }
         } else {
-            self.full_spaces = Some(current & assignment);
-            Behavior::CanJoinAllSpaces
+            let Some(state) = self.mac_window.take() else { return };
+            state.full_spaces
         };
         let next = (current - assignment) | spaces;
         if next != current {
@@ -2827,6 +2844,16 @@ mod tests {
         );
         let s = p.eframe_window(true);
         assert!(s.ends_with("maximized:true)"));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn mini_player_joins_all_spaces_unless_disabled() {
+        assert!(Mini::load(|_| None).all_spaces);
+        for (saved, expected) in [("0", false), ("1", true)] {
+            let mini = Mini::load(|k| (k == "mini_all_spaces").then(|| saved.to_owned()));
+            assert_eq!(mini.all_spaces, expected);
+        }
     }
 
     #[test]

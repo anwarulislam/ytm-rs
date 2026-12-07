@@ -3817,6 +3817,13 @@ fn settings_mini(app: &mut App, ui: &mut Ui) {
                 app.mini.set_pinned(ui.ctx(), on);
             }
         });
+        #[cfg(target_os = "macos")]
+        {
+            divider(ui);
+            setting_row(ui, tr!("settings-mini-all-spaces"), Some(tr!("settings-mini-all-spaces-desc")), |ui| {
+                toggle(ui, &mut app.mini.all_spaces, tr!("settings-mini-all-spaces"));
+            });
+        }
         // winit can't keep a Wayland window above others; an X11 one (XWayland) can.
         if crate::wayland_session() {
             divider(ui);
